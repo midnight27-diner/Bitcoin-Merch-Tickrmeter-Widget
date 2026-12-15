@@ -8,7 +8,8 @@ Built with Python, `pywebview` (Microsoft Edge WebView2), and native Win32/WinFo
 
 ## ✨ Features
 
-<img width="526" height="181" alt="image1" src="https://github.com/user-attachments/assets/071a3fb2-67eb-4616-9e32-f1d549deef7b" />
+<img width="265" height="83" alt="image" src="https://github.com/user-attachments/assets/c82e6a8c-fc4d-4eb6-b38c-2f1b5e6d5889" />
+
 
 * **Live Multi-Source Price Polling:** Fetches the latest `BTC/USD` price every 8 seconds with automatic failover (`Coinbase` → `Binance` → `CoinGecko`).
 * **At-a-Glance Profit Tracking:** Calculates real-time percentage gain or loss based on your custom purchase price.
