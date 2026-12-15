@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BTC Widget</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1A1A1A;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Arial, sans-serif;
+    }
+
+    .widget {
+      display: flex;
+      width: 100%;
+      height: 100%;
+      background: #1A1A1A;
+      border: 2px solid #121212;
+      cursor: grab;
+    }
+
+    .widget.dragging {
+      cursor: grabbing;
+    }
+
+    /* Left dark BTC badge */
+    .left-panel {
+      width: 82px;
+      flex-shrink: 0;
+      background: linear-gradient(180deg, #1E1E1E 0%, #161616 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .ticker {
+      color: #F5F5F5;
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      line-height: 1;
+    }
+
+    .status-dot {
+      position: absolute;
+      bottom: 6px;
+      left: 6px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: transparent;
+      transition: background-color 0.25s ease;
+    }
+
+    .status-dot.stale {
+      background: #F5A623;
+    }
+
+    .status-dot.error {
+      background: #FF4D6D;
+    }
+
+    /* Center e-ink paper panel */
+    .center-panel {
+      flex: 1;
+      min-width: 0;
+      background: linear-gradient(180deg, #F2F2F2 0%, #EAEAEA 100%);
+      box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.12), inset 0 -1px 3px rgba(0, 0, 0, 0.08);
+      padding: 8px 12px 9px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      color: #1A1A1A;
+    }
+
+    .datetime {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #262626;
+      letter-spacing: 0.1px;
+      line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .price {
+      font-size: 42px;
+      font-weight: 800;
+      color: #161616;
+      letter-spacing: -1px;
+      line-height: 0.98;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      margin: 1px 0;
+    }
+
+    .price.compact {
+      font-size: 36px;
+    }
+
+    .profit-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      line-height: 1.15;
+    }
+
+    .profit {
+      font-size: 18px;
+      font-weight: 800;
+      color: #1A1A1A;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      display: inline-block;
+      border-radius: 3px;
+      padding: 1px 3px;
+      margin-left: -3px;
+      transition: background-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .profit:hover {
+      background-color: rgba(0, 0, 0, 0.07);
+    }
+
+    .profit.unset {
+      font-size: 14.5px;
+      color: #4A4A4A;
+    }
+
+    /* Dark vertical separator before status light */
+    .divider {
+      width: 12px;
+      flex-shrink: 0;
+      background: #1A1A1A;
+    }
+
+    /* Right glowing status bar */
+    .light-panel {
+      width: 34px;
+      flex-shrink: 0;
+      padding: 2px 2px 2px 0;
+      background: #1A1A1A;
+      display: flex;
+    }
+
+    .status-light {
+      width: 100%;
+      height: 100%;
+      border-radius: 2px;
+      transition: background 0.25s ease, box-shadow 0.25s ease;
+      position: relative;
+    }
+
+    .status-light.neutral {
+      background: linear-gradient(90deg, #8F8F8F 0%, #B0B0B0 50%, #868686 100%);
+      box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.35);
+    }
+
+    .status-light.positive {
+      background: linear-gradient(90deg, #35E835 0%, #5EFF5E 50%, #32DC32 100%);
+      box-shadow:
+        inset 0 0 10px rgba(255, 255, 255, 0.55),
+        inset 0 0 3px rgba(0, 90, 0, 0.3),
+        0 0 10px rgba(76, 255, 76, 0.55);
+    }
+
+    .status-light.negative {
+      background: linear-gradient(90deg, #F53D5E 0%, #FF6B86 50%, #EE3658 100%);
+      box-shadow:
+        inset 0 0 10px rgba(255, 255, 255, 0.5),
+        inset 0 0 3px rgba(120, 0, 25, 0.3),
+        0 0 10px rgba(255, 77, 109, 0.55);
+    }
+
+    /* Inline purchase price editor overlay inside center panel */
+    .editor-overlay {
+      position: absolute;
+      inset: 0;
+      background: #EFEFEF;
+      padding: 10px 14px;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      z-index: 10;
+      cursor: default;
+    }
+
+    .editor-overlay.open {
+      display: flex;
+    }
+
+    .editor-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #2A2A2A;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .editor-current {
+      font-size: 11px;
+      font-weight: 600;
+      color: #666666;
+    }
+
+    .editor-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dollar-prefix {
+      font-size: 16px;
+      font-weight: 800;
+      color: #1A1A1A;
+    }
+
+    .editor-input {
+      flex: 1;
+      min-width: 0;
+      height: 30px;
+      padding: 0 8px;
+      border: 1.5px solid #2A2A2A;
+      border-radius: 4px;
+      background: #FFFFFF;
+      color: #1A1A1A;
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 700;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .editor-input:focus {
+      border-color: #000000;
+      box-shadow: 0 0 0 2px rgba(26, 26, 26, 0.14);
+    }
+
+    .editor-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 4px;
+      padding: 4px 10px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-clear {
+      margin-right: auto;
+      background: transparent;
+      color: #666666;
+      padding: 4px 4px;
+    }
+
+    .btn-clear:hover {
+      color: #1A1A1A;
+    }
+
+    .btn-cancel {
+      background: #D8D8D8;
+      color: #1A1A1A;
+    }
+
+    .btn-cancel:hover {
+      background: #C9C9C9;
+    }
+
+    .btn-save {
+      background: #1A1A1A;
+      color: #FFFFFF;
+    }
+
+    .btn-save:hover {
+      background: #333333;
+    }
+  </style>
+</head>
+<body>
+  <div id="widget" class="widget">
+    <div class="left-panel">
+      <span class="ticker">BTC</span>
+      <span id="statusDot" class="status-dot" title="Live"></span>
+    </div>
+
+    <div class="center-panel">
+      <div id="datetime" class="datetime">--:-- --- - --- ----</div>
+      <div id="price" class="price">$--,---</div>
+      <div class="profit-row">
+        <span id="profit" class="profit unset" title="Click to set purchase price">Profit: Set buy price</span>
+      </div>
+
+      <div id="editorOverlay" class="editor-overlay">
+        <div class="editor-title">
+          <span>BTC Purchase Price (USD)</span>
+          <span id="editorCurrent" class="editor-current"></span>
+        </div>
+        <div class="editor-input-row">
+          <span class="dollar-prefix">$</span>
+          <input
+            id="purchaseInput"
+            class="editor-input"
+            type="text"
+            inputmode="decimal"
+            placeholder="e.g. 67723"
+            autocomplete="off"
+          />
+        </div>
+        <div class="editor-actions">
+          <button id="clearBtn" class="btn btn-clear" type="button">Clear</button>
+          <button id="cancelBtn" class="btn btn-cancel" type="button">Cancel</button>
+          <button id="saveBtn" class="btn btn-save" type="button">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="light-panel">
+      <div id="statusLight" class="status-light neutral"></div>
+    </div>
+  </div>
+
+  <script>
+    const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    const state = {
+      price: null,
+      purchasePrice: null,
+      status: "loading",
+      source: "",
+      lastUpdated: null,
+      editorOpen: false
+    };
+
+    const widgetEl = document.getElementById("widget");
+    const datetimeEl = document.getElementById("datetime");
+    const priceEl = document.getElementById("price");
+    const profitEl = document.getElementById("profit");
+    const statusLightEl = document.getElementById("statusLight");
+    const statusDotEl = document.getElementById("statusDot");
+    const editorOverlayEl = document.getElementById("editorOverlay");
+    const editorCurrentEl = document.getElementById("editorCurrent");
+    const purchaseInputEl = document.getElementById("purchaseInput");
+    const saveBtnEl = document.getElementById("saveBtn");
+    const cancelBtnEl = document.getElementById("cancelBtn");
+    const clearBtnEl = document.getElementById("clearBtn");
+
+    function formatClock(date) {
+      const hh = String(date.getHours()).padStart(2, "0");
+      const mm = String(date.getMinutes()).padStart(2, "0");
+      const dayName = DAYS[date.getDay()];
+      const dayNum = date.getDate();
+      const monthName = MONTHS[date.getMonth()];
+      const year = date.getFullYear();
+      return `${hh}:${mm} ${dayName} ${dayNum} ${monthName} ${year}`;
+    }
+
+    function updateClock() {
+      datetimeEl.textContent = formatClock(new Date());
+    }
+
+    function formatPrice(val) {
+      if (val === null || val === undefined || Number.isNaN(val)) {
+        return "$--,---";
+      }
+      if (val >= 1000) {
+        return "$" + Math.round(val).toLocaleString("en-US");
+      }
+      return "$" + val.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+
+    function render() {
+      const priceText = formatPrice(state.price);
+      priceEl.textContent = priceText;
+      priceEl.classList.toggle("compact", priceText.length >= 8);
+
+      if (state.price !== null && state.source) {
+        const exact = state.price.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        });
+        priceEl.title = `$${exact} (${state.source})`;
+      }
+
+      statusDotEl.className = "status-dot";
+      if (state.status === "stale") {
+        statusDotEl.classList.add("stale");
+        statusDotEl.title = "Using cached price (retrying)";
+      } else if (state.status === "error") {
+        statusDotEl.classList.add("error");
+        statusDotEl.title = "Offline (retrying)";
+      } else {
+        statusDotEl.title = state.source ? `Live via ${state.source}` : "Live";
+      }
+
+      if (state.purchasePrice !== null && state.purchasePrice > 0) {
+        if (state.price !== null) {
+          const pct = ((state.price - state.purchasePrice) / state.purchasePrice) * 100;
+          const formattedPct = pct.toFixed(2);
+          profitEl.textContent = `Profit: ${formattedPct}%`;
+          profitEl.classList.remove("unset");
+          profitEl.title = `Buy price: $${state.purchasePrice.toLocaleString("en-US")} (click to edit)`;
+
+          statusLightEl.classList.remove("neutral", "positive", "negative");
+          statusLightEl.classList.add(pct >= 0 ? "positive" : "negative");
+        } else {
+          profitEl.textContent = "Profit: --.--%";
+          profitEl.classList.remove("unset");
+          statusLightEl.className = "status-light neutral";
+        }
+      } else {
+        profitEl.textContent = "Profit: Set buy price";
+        profitEl.classList.add("unset");
+        profitEl.title = "Click to set BTC purchase price";
+        statusLightEl.className = "status-light neutral";
+      }
+    }
+
+    window.applyState = function (payload) {
+      if (!payload) return;
+      if (payload.price !== undefined) state.price = payload.price;
+      if (payload.purchase_price !== undefined) state.purchasePrice = payload.purchase_price;
+      if (payload.status !== undefined) state.status = payload.status;
+      if (payload.source !== undefined) state.source = payload.source;
+      render();
+    };
+
+    window.openPurchaseEditor = function () {
+      state.editorOpen = true;
+      editorOverlayEl.classList.add("open");
+      if (state.purchasePrice !== null && state.purchasePrice > 0) {
+        purchaseInputEl.value = String(state.purchasePrice);
+        editorCurrentEl.textContent = `Now: $${state.purchasePrice.toLocaleString("en-US")}`;
+      } else {
+        purchaseInputEl.value = "";
+        editorCurrentEl.textContent = state.price ? `Live: ${formatPrice(state.price)}` : "";
+      }
+      setTimeout(() => {
+        purchaseInputEl.focus();
+        purchaseInputEl.select();
+      }, 20);
+    };
+
+    function closePurchaseEditor() {
+      state.editorOpen = false;
+      editorOverlayEl.classList.remove("open");
+    }
+
+    async function savePurchasePrice() {
+      const raw = purchaseInputEl.value.replace(/[$,\s]/g, "");
+      if (raw === "") {
+        await clearPurchasePrice();
+        return;
+      }
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        purchaseInputEl.focus();
+        purchaseInputEl.select();
+        return;
+      }
+      if (window.pywebview && window.pywebview.api) {
+        const updated = await window.pywebview.api.set_purchase_price(parsed);
+        window.applyState(updated);
+      } else {
+        state.purchasePrice = parsed;
+        render();
+      }
+      closePurchaseEditor();
+    }
+
+    async function clearPurchasePrice() {
+      if (window.pywebview && window.pywebview.api) {
+        const updated = await window.pywebview.api.set_purchase_price(null);
+        window.applyState(updated);
+      } else {
+        state.purchasePrice = null;
+        render();
+      }
+      closePurchaseEditor();
+    }
+
+    // Click Profit to open inline editor
+    profitEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      window.openPurchaseEditor();
+    });
+
+    // Double-click anywhere on widget to open inline editor
+    widgetEl.addEventListener("dblclick", (e) => {
+      if (state.editorOpen) return;
+      e.stopPropagation();
+      window.openPurchaseEditor();
+    });
+
+    // Prevent drag/dblclick from bubbling inside editor overlay
+    editorOverlayEl.addEventListener("mousedown", (e) => e.stopPropagation());
+    editorOverlayEl.addEventListener("dblclick", (e) => e.stopPropagation());
+
+    saveBtnEl.addEventListener("click", savePurchasePrice);
+    cancelBtnEl.addEventListener("click", closePurchaseEditor);
+    clearBtnEl.addEventListener("click", clearPurchasePrice);
+
+    purchaseInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        savePurchasePrice();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closePurchaseEditor();
+      }
+    });
+
+    // Native window drag via Python Win32 handler after 4px threshold
+    // so clicks and double-clicks still fire normally.
+    let dragCandidate = null;
+    widgetEl.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || state.editorOpen) return;
+      if (e.target === profitEl || e.target.closest(".editor-overlay")) return;
+      dragCandidate = { x: e.screenX, y: e.screenY, triggered: false };
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragCandidate || dragCandidate.triggered) return;
+      const dx = Math.abs(e.screenX - dragCandidate.x);
+      const dy = Math.abs(e.screenY - dragCandidate.y);
+      if (dx > 3 || dy > 3) {
+        dragCandidate.triggered = true;
+        widgetEl.classList.add("dragging");
+        if (window.pywebview && window.pywebview.api) {
+          window.pywebview.api.start_drag().finally(() => {
+            widgetEl.classList.remove("dragging");
+            dragCandidate = null;
+          });
+        }
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      dragCandidate = null;
+      widgetEl.classList.remove("dragging");
+    });
+
+    // Right-click native Windows context menu
+    window.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (window.pywebview && window.pywebview.api) {
+        window.pywebview.api.show_context_menu(e.screenX, e.screenY);
+      }
+    });
+
+    // Initialize clock and sync state with Python backend
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    window.addEventListener("pywebviewready", async () => {
+      if (window.pywebview && window.pywebview.api) {
+        const initial = await window.pywebview.api.get_state();
+        window.applyState(initial);
+      }
+    });
+  </script>
+</body>
+</html>
